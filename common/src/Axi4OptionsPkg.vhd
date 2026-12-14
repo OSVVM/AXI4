@@ -6,6 +6,7 @@
 --  Maintainer:        Jim Lewis      email:  jim@synthworks.com
 --  Contributor(s):
 --     Jim Lewis      jim@synthworks.com
+--     Stefan Unrein  stefan.unrein@plc2.de
 --
 --
 --  Description:
@@ -101,6 +102,8 @@ package Axi4OptionsPkg is
 
     CHECK_BID,
     CHECK_RID,
+
+    AUTO_WRITE_RESPONSE,                -- S
 
     -- Marker
     OPTIONS_MARKER,
@@ -715,6 +718,7 @@ package body Axi4OptionsPkg is
 
     SetAxi4Parameter(Params, CHECK_BID,                             AXI4_DEFAULT_CHECK_BID) ;
     SetAxi4Parameter(Params, CHECK_RID,                             AXI4_DEFAULT_CHECK_RID) ;
+    SetAxi4Parameter(Params, AUTO_WRITE_RESPONSE,                   AXI4_DEFAULT_AUTO_WRITE_RESPONSE) ;
   end procedure InitAxiOptions ;
 
   ------------------------------------------------------------

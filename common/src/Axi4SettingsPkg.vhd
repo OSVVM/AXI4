@@ -4,6 +4,8 @@
 --  Revision:          STANDARD VERSION
 --
 --  Maintainer:        Jim Lewis      email        :  jim@synthworks.com
+--  Contributor(s):
+--     Stefan Unrein  stefan.unrein@plc2.de
 --
 --  Description:
 --     AXI4 Settings are used for AXI4 Full and Lite
@@ -62,6 +64,7 @@ package Axi4SettingsPkg is
 
   constant AXI4_DEFAULT_CHECK_BID                                : boolean ;
   constant AXI4_DEFAULT_CHECK_RID                                : boolean ;
+  constant AXI4_DEFAULT_AUTO_WRITE_RESPONSE                      : boolean ; -- S
 
   -- AXI4 Model Options
   -- Ready timeout

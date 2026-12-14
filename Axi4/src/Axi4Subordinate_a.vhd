@@ -6,6 +6,7 @@
 --  Maintainer:        Jim Lewis      email:  jim@synthworks.com
 --  Contributor(s):
 --     Jim Lewis      jim@synthworks.com
+--     Stefan Unrein  stefan.unrein@plc2.de
 --
 --
 --  Description:
@@ -82,6 +83,10 @@ architecture Transactor of Axi4Subordinate is
   signal ReadAddressFifo            : osvvm.ScoreboardPkg_slv.ScoreboardIDType ;
   signal ReadAddressTransactionFifo : osvvm.ScoreboardPkg_slv.ScoreboardIDType ;
   signal ReadDataFifo               : osvvm.ScoreboardPkg_slv.ScoreboardIDType ;
+  -- Tagged by ID
+  signal WriteAddressIdFifo         : osvvm.ScoreboardPkg_slv.ScoreboardIDType ;  -- AWID of popped write addresses, untagged
+  signal WriteCompletedFifo         : osvvm.ScoreboardPkg_slv.ScoreboardIDType ;  -- completed writes waiting for SendWriteResponse[Async]
+  signal WriteResponseRequestFifo   : osvvm.ScoreboardPkg_slv.ScoreboardIDType ;  -- SendWriteResponseAsync waiting for its write
 
   signal WriteAddressReceiveCount    : integer := 0 ;
   signal WriteDataReceiveCount       : integer := 0 ;
@@ -131,6 +136,9 @@ begin
     ReadAddressFifo            <= NewID("ReadAddrFifo",           ID, ReportMode => DISABLED, Search => PRIVATE_NAME);
     ReadAddressTransactionFifo <= NewID("ReadByteAddrFifo",       ID, ReportMode => DISABLED, Search => PRIVATE_NAME);
     ReadDataFifo               <= NewID("ReadDataFifo",           ID, ReportMode => DISABLED, Search => PRIVATE_NAME);
+    WriteAddressIdFifo         <= NewID("WriteAddrIdFifo",        ID, ReportMode => DISABLED, Search => PRIVATE_NAME);
+    WriteCompletedFifo         <= NewID("WriteCompletedFifo",     ID, ReportMode => DISABLED, Search => PRIVATE_NAME);
+    WriteResponseRequestFifo   <= NewID("WriteRespRequestFifo",   ID, ReportMode => DISABLED, Search => PRIVATE_NAME);
     wait ;
   end process Initalize ;
 
@@ -165,6 +173,12 @@ begin
     variable WriteAddressTransactionCount  : integer := 0 ;
     variable WriteDataTransactionCount     : integer := 0 ;
     variable WriteResponseTransactionCount : integer := 0 ;
+
+    variable WriteAddrID   : LocalAW.ID'subtype ;
+    variable WriteRespID   : LocalWR.ID'subtype ;
+    variable WriteRespResp : LocalWR.Resp'subtype ;
+    variable WriteRespUser : LocalWR.User'subtype ;
+    variable WriteResponseNumber : integer ;
   begin
     -- Initialize Response Settings
     LocalWR.Resp  := to_Axi4RespType(OKAY) ;
@@ -214,6 +228,7 @@ begin
             (LocalAW.Addr, LocalAW.Prot, LocalAW.ID, LocalAW.Len, LocalAW.Size, LocalAW.Burst, LocalAW.Lock, LocalAW.Cache, LocalAW.QOS, LocalAW.Region, LocalAW.User) := pop(WriteAddressFifo) ;
             TransRec.Address   <= SafeResize(ModelID, LocalAW.Addr, TransRec.Address'length) ;
             LocalWR.ID := LocalAW.ID; -- Initialize response code with current AWID
+            push(WriteAddressIdFifo, LocalAW.ID) ;
             WriteAddressTransactionCount := Increment(WriteAddressTransactionCount) ;
 
   --!! Address checks intentionally removed - only want an error if the value changes.
@@ -275,8 +290,19 @@ begin
 
           if WriteAddressTransactionCount /= WriteResponseTransactionCount and
                 WriteDataTransactionCount /= WriteResponseTransactionCount then
-            push(WriteResponseFifo, LocalWR.Resp & LocalWR.ID & LocalWR.User) ;
-            increment(WriteReceiveCount) ;
+            -- Write address and data (WLAST) complete, AXI4 data follows the AW order
+            WriteAddrID := pop(WriteAddressIdFifo) ;
+            if Get(Params, to_integer(AUTO_WRITE_RESPONSE)) then
+              push(WriteResponseFifo, LocalWR.Resp & LocalWR.ID & LocalWR.User) ;
+              increment(WriteReceiveCount) ;
+            elsif not IsEmpty(WriteResponseRequestFifo, to_string(WriteAddrID)) then
+              -- SendWriteResponseAsync already requested a response for this ID
+              (WriteRespResp, WriteRespUser) := pop(WriteResponseRequestFifo, to_string(WriteAddrID)) ;
+              push(WriteResponseFifo, WriteRespResp & WriteAddrID & WriteRespUser) ;
+              increment(WriteReceiveCount) ;
+            else
+              push(WriteCompletedFifo, to_string(WriteAddrID), WriteAddrID) ;
+            end if ;
             WriteResponseTransactionCount := Increment(WriteResponseTransactionCount) ;
           end if ;
 
@@ -333,6 +359,32 @@ begin
   -- Add blocking until completion here
           end if ;
 
+          wait for 0 ns ;
+
+        when WRITE_RESPONSE | ASYNC_WRITE_RESPONSE =>
+
+          AlertIf(ModelID, Get(Params, to_integer(AUTO_WRITE_RESPONSE)),
+            "SendWriteResponse requires AUTO_WRITE_RESPONSE = FALSE", FAILURE) ;
+          WriteRespID := to_slv(TransRec.IntToModel, WriteRespID'length) ;
+          if not IsEmpty(WriteCompletedFifo, to_string(WriteRespID)) then
+            WriteAddrID := pop(WriteCompletedFifo, to_string(WriteRespID)) ; -- SB used as available, data is discarded
+            push(WriteResponseFifo, LocalWR.Resp & WriteRespID & LocalWR.User) ;
+            WriteResponseNumber := WriteReceiveCount + 1 ;
+            increment(WriteReceiveCount) ;
+            if TransRec.Operation = WRITE_RESPONSE then
+              -- Blocking: wait until this response is done (responses are sent in queue order)
+              wait for 0 ns ;
+              if WriteResponseDoneCount < WriteResponseNumber then
+                wait until WriteResponseDoneCount >= WriteResponseNumber ;
+              end if ;
+            end if ;
+          else
+            -- Write not received yet (GetWrite / GetWriteData), send the response when it is
+            AlertIf(ModelID, TransRec.Operation = WRITE_RESPONSE,
+              "SendWriteResponse, not received write with ID " & to_hxstring(WriteRespID) &
+              "! Use SendWriteResponseAsync to queue responses before write.", ERROR) ;
+            push(WriteResponseRequestFifo, to_string(WriteRespID), LocalWR.Resp & LocalWR.User) ;
+          end if ;
           wait for 0 ns ;
 
         when SET_MODEL_OPTIONS =>

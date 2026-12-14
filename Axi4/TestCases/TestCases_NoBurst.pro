@@ -4,6 +4,7 @@
 #  Maintainer:        Jim Lewis      email:  jim@synthworks.com
 #  Contributor(s):
 #     Jim Lewis      jim@synthworks.com
+#     Stefan Unrein  stefan.unrein@plc2.de
 #
 #
 #  Description:
@@ -60,6 +61,7 @@ RunTest  TbAxi4_ReadWriteAsync4.vhd
 
 RunTest  TbAxi4_SubordinateReadWriteAsync1.vhd
 RunTest  TbAxi4_SubordinateReadWriteAsync2.vhd
+RunTest  TbAxi4_SubordinateWriteResponse.vhd
 
 RunTest  TbAxi4_MultipleDriversManager.vhd
 RunTest  TbAxi4_MultipleDriversSubordinate.vhd
